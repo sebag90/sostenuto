@@ -73,7 +73,7 @@ export default function App() {
     <>
       {loadError && <div className="global-error" role="alert">{loadError}<button onClick={() => setLoadError('')} aria-label="Dismiss"><Icon name="close" size={18} /></button></div>}
       <Library scores={scores} user={user} onUpload={() => setForm({ mode: 'upload' })} onEdit={(score) => setForm({ mode: 'edit', score })} onDelete={remove} onRead={setSelectedScore} onLogout={logout} />
-      {form && <ScoreFormDialog mode={form.mode} score={form.score} onClose={() => setForm(null)} onSaved={saved} />}
+      {form && <ScoreFormDialog mode={form.mode} score={form.score} scores={scores} onClose={() => setForm(null)} onSaved={saved} />}
       {notice && <div className="toast" role="status">{notice}</div>}
     </>
   );
