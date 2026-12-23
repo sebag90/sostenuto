@@ -237,7 +237,13 @@ def score_file(score_id: int, db=Depends(get_db), username: str = Depends(curren
     path = SCORE_DIR / score.storage_name
     if not path.exists():
         raise HTTPException(status_code=404, detail="The PDF file is missing.")
-    return FileResponse(path, media_type="application/pdf", filename=f"{score.title}.pdf", content_disposition_type="inline")
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename=f"{score.title}.pdf",
+        content_disposition_type="inline",
+        headers={"Cache-Control": "private, max-age=86400, immutable"},
+    )
 
 
 @app.get("/api/scores/{score_id}/annotations")

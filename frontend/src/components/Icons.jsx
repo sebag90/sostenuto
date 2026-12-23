@@ -14,6 +14,7 @@ const paths = {
   edit: <><path d="m4 20 4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z" /><path d="m13.5 7.5 3 3" /></>,
   trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6" /></>,
   close: <><path d="m5 5 14 14M19 5 5 19" /></>,
+  chevron: <path d="m9 6 6 6-6 6" />,
   plus: <><path d="M12 4v16M4 12h16" /></>,
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
   logout: <><path d="M10 4H4v16h6M14 8l4 4-4 4M8 12h10" /></>,

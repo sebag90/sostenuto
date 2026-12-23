@@ -14,6 +14,8 @@ export default function Login({ onLogin }) {
     setLoading(true);
     try {
       const result = await api.login(username, password);
+      document.activeElement?.blur?.();
+      window.scrollTo(0, 0);
       onLogin(result.user);
     } catch (err) {
       setError(err.message);
@@ -29,7 +31,7 @@ export default function Login({ onLogin }) {
         <h1>Welcome back to the piano.</h1>
         <p className="login-copy">Sign in with your htpasswd account to open your scores and annotations.</p>
         <form onSubmit={submit} className="login-form">
-          <label>Username<input autoFocus value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required /></label>
+          <label>Username<input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required /></label>
           <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></label>
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="primary-button" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'}</button>

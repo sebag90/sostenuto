@@ -14,14 +14,22 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [loadError, setLoadError] = useState('');
 
+  const handleUnauthorized = useCallback(() => {
+    setUser(null);
+    setScores([]);
+    setSelectedScore(null);
+    setForm(null);
+  }, []);
+
   const loadScores = useCallback(async () => {
     try {
       setScores(await api.scores());
       setLoadError('');
     } catch (err) {
-      setLoadError(err.message);
+      if (err.status === 401) handleUnauthorized();
+      else setLoadError(err.message);
     }
-  }, []);
+  }, [handleUnauthorized]);
 
   useEffect(() => {
     api.me().then((result) => setUser(result.user)).catch((err) => {
@@ -35,16 +43,24 @@ export default function App() {
   }, [user, loadScores]);
 
   useEffect(() => {
+    document.activeElement?.blur?.();
+    window.scrollTo(0, 0);
+  }, [user, selectedScore]);
+
+  useEffect(() => {
     if (!notice) return undefined;
     const timer = window.setTimeout(() => setNotice(''), 3500);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
   async function logout() {
-    await api.logout();
-    setUser(null);
-    setScores([]);
-    setSelectedScore(null);
+    try {
+      await api.logout();
+      handleUnauthorized();
+    } catch (err) {
+      if (err.status === 401) handleUnauthorized();
+      else setLoadError(err.message);
+    }
   }
 
   async function saved(score, editing) {
@@ -61,19 +77,27 @@ export default function App() {
       setScores((current) => current.filter((item) => item.id !== score.id));
       setNotice('Score deleted.');
     } catch (err) {
-      setLoadError(err.message);
+      if (err.status === 401) handleUnauthorized();
+      else setLoadError(err.message);
     }
   }
 
+  const errorBanner = loadError && (
+    <div className="global-error" role="alert">
+      {loadError}
+      <button onClick={() => setLoadError('')} aria-label="Dismiss"><Icon name="close" size={18} /></button>
+    </div>
+  );
+
   if (user === undefined) return <div className="app-loading"><div className="brand"><span className="brand-dot" />Sostenuto</div><p>Opening your library…</p></div>;
-  if (!user) return <Login onLogin={setUser} />;
-  if (selectedScore) return <Reader score={selectedScore} onBack={() => setSelectedScore(null)} onLogout={logout} />;
+  if (!user) return <>{errorBanner}<Login onLogin={setUser} /></>;
+  if (selectedScore) return <>{errorBanner}<Reader score={selectedScore} onBack={() => setSelectedScore(null)} onLogout={logout} onUnauthorized={handleUnauthorized} /></>;
 
   return (
     <>
-      {loadError && <div className="global-error" role="alert">{loadError}<button onClick={() => setLoadError('')} aria-label="Dismiss"><Icon name="close" size={18} /></button></div>}
+      {errorBanner}
       <Library scores={scores} user={user} onUpload={() => setForm({ mode: 'upload' })} onEdit={(score) => setForm({ mode: 'edit', score })} onDelete={remove} onRead={setSelectedScore} onLogout={logout} />
-      {form && <ScoreFormDialog mode={form.mode} score={form.score} scores={scores} onClose={() => setForm(null)} onSaved={saved} />}
+      {form && <ScoreFormDialog mode={form.mode} score={form.score} scores={scores} onClose={() => setForm(null)} onSaved={saved} onUnauthorized={handleUnauthorized} />}
       {notice && <div className="toast" role="status">{notice}</div>}
     </>
   );

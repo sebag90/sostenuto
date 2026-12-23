@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import Icon from './Icons.jsx';
 import { scoreSuggestions } from '../scoreSuggestions.js';
 
-export default function ScoreFormDialog({ mode, score, scores, onClose, onSaved }) {
+export default function ScoreFormDialog({ mode, score, scores, onClose, onSaved, onUnauthorized }) {
   const editing = mode === 'edit';
   const [values, setValues] = useState({
     composer: score?.composer || '',
@@ -49,7 +49,8 @@ export default function ScoreFormDialog({ mode, score, scores, onClose, onSaved 
       }
       onSaved(saved, editing);
     } catch (err) {
-      setError(err.message);
+      if (err.status === 401) onUnauthorized?.();
+      else setError(err.message);
     } finally {
       setSaving(false);
     }
@@ -65,7 +66,7 @@ export default function ScoreFormDialog({ mode, score, scores, onClose, onSaved 
           <button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close"><Icon name="close" /></button>
         </div>
         <form onSubmit={submit} className="score-form">
-          <label>Composer<input autoFocus list="score-composers" value={values.composer} onChange={(e) => change('composer', e.target.value)} placeholder="Bach" required maxLength={200} /><datalist id="score-composers">{suggestions.composers.map((value) => <option key={value} value={value} />)}</datalist></label>
+          <label>Composer<input list="score-composers" value={values.composer} onChange={(e) => change('composer', e.target.value)} placeholder="Bach" required maxLength={200} /><datalist id="score-composers">{suggestions.composers.map((value) => <option key={value} value={value} />)}</datalist></label>
           <label>Collection <span className="optional">optional</span><input list="score-collections" value={values.collection} onChange={(e) => change('collection', e.target.value)} placeholder="Well-Tempered Klavier" maxLength={200} /><datalist id="score-collections">{suggestions.collections.map((value) => <option key={value} value={value} />)}</datalist></label>
           <label>Piece or score title<input list="score-titles" value={values.title} onChange={(e) => change('title', e.target.value)} placeholder={editing ? '' : 'Prelude No. 1'} maxLength={200} /><datalist id="score-titles">{suggestions.titles.map((value) => <option key={value} value={value} />)}</datalist></label>
           {!editing && <label className="file-label">PDF file<input type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} required /><span>{file ? file.name : 'Choose a PDF from your computer'}</span></label>}

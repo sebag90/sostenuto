@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import Icon from './Icons.jsx';
+import BassClef from './BassClef.jsx';
 
 function ScoreRow({ score, onRead, onEdit, onDelete }) {
   return (
@@ -19,10 +20,13 @@ function ScoreRow({ score, onRead, onEdit, onDelete }) {
 
 function CollectionGroup({ name, scores, onRead, onEdit, onDelete }) {
   return (
-    <section className="collection-group">
-      <h3>{name}</h3>
+    <details className="collection-group" open>
+      <summary className="collection-heading">
+        <Icon name="chevron" size={16} className="disclosure-icon" />
+        <h3>{name}</h3>
+      </summary>
       <div className="score-list">{scores.map((score) => <ScoreRow key={score.id} score={score} onRead={onRead} onEdit={onEdit} onDelete={onDelete} />)}</div>
-    </section>
+    </details>
   );
 }
 
@@ -56,6 +60,7 @@ export default function Library({ scores, user, onUpload, onEdit, onDelete, onRe
         <div className="user-menu"><span title={user}><Icon name="user" size={18} />{user}</span><button className="icon-button" onClick={onLogout} aria-label="Sign out" title="Sign out"><Icon name="logout" size={18} /></button></div>
       </header>
       <section className="staff-ribbon" aria-label={`Library staff ribbon: ${scores.length} ${scores.length === 1 ? 'score' : 'scores'}`}>
+        <BassClef width={44} height={44} className="library-clef" fill="currentColor" />
         <div className="staff-lines">{Array.from({ length: 5 }, (_, index) => <i key={index} />)}<span className="staff-marker" style={{ left: scores.length ? '8%' : '0%' }} /></div>
       </section>
       {scores.length === 0 ? (
@@ -83,11 +88,15 @@ export default function Library({ scores, user, onUpload, onEdit, onDelete, onRe
           <div className="library-heading"><h1>Your library</h1><p>{query ? 'Scores matching your search.' : 'Composer, collection, piece — ready when you are.'}</p></div>
           {groups.length === 0 ? <div className="no-results"><h2>No scores match “{query}”</h2><button className="secondary-button" onClick={() => setQuery('')}>Clear search</button></div> : groups.map(([composer, group]) => {
             const count = group.standalone.length + [...group.collections.values()].reduce((total, items) => total + items.length, 0);
-            return <section className="composer-group" key={composer}>
-              <div className="composer-heading"><h2>{composer}</h2><span>{count} {count === 1 ? 'score' : 'scores'}</span></div>
+            return <details className="composer-group" key={`${composer}-${query}`} open>
+              <summary className="composer-heading">
+                <Icon name="chevron" size={18} className="disclosure-icon" />
+                <h2>{composer}</h2>
+                <span>{count} {count === 1 ? 'score' : 'scores'}</span>
+              </summary>
               {[...group.collections.entries()].map(([collection, items]) => <CollectionGroup key={collection} name={collection} scores={items} {...rowProps} />)}
               {group.standalone.length > 0 && <CollectionGroup name="Standalone scores" scores={group.standalone} {...rowProps} />}
-            </section>;
+            </details>;
           })}
         </main>
       )}
