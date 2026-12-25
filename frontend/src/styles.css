@@ -188,9 +188,9 @@ details[open] > summary .disclosure-icon { transform: rotate(90deg); }
 .reader-staff .staff-marker { border-color: var(--spruce); background: var(--brass); box-shadow: 0 0 0 1px var(--brass); transform: translateY(-50%); transition: left 220ms ease-out, top 220ms ease-out; }
 .reader-saved { position: absolute; bottom: 88px; left: 50%; z-index: 5; transform: translateX(-50%); padding: 10px 16px; border-radius: 6px; background: var(--paper); color: var(--ink); font-size: 13px; }
 .reader-page.is-fullscreen .reader-ribbon { display: none; }
-.reader-page.is-fullscreen .reader-viewport { padding: 24px; }
+.reader-page.is-fullscreen .reader-viewport { padding: 0; }
 .reader-page:fullscreen .reader-ribbon { display: none; }
-.reader-page:fullscreen .reader-viewport { padding: 24px; }
+.reader-page:fullscreen .reader-viewport { padding: 0; }
 
 @media (max-width: 900px) {
   .topbar { flex-wrap: wrap; gap: 14px 20px; padding: 18px 24px; }
@@ -237,8 +237,6 @@ details[open] > summary .disclosure-icon { transform: rotate(90deg); }
   .reader-banner-main { gap: 8px; }
   .banner-button, .edit-toolbar button { padding: 9px 10px; font-size: 12px; }
   .reader-viewport { padding: 16px 16px 90px; }
-  .reader-page.is-fullscreen .reader-viewport { padding: 12px; }
-  .reader-page:fullscreen .reader-viewport { padding: 12px; }
   .reader-ribbon { height: 66px; font-size: 11px; }
   .reader-saved { bottom: 78px; white-space: nowrap; }
 }
