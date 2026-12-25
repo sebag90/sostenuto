@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import Icon from './Icons.jsx';
 import BassClef from './BassClef.jsx';
+import { getRecentScores } from '../readingState.js';
 
 function ScoreRow({ score, onRead, onEdit, onDelete }) {
   return (
@@ -74,6 +75,7 @@ export default function Library({ scores, user, onUpload, onEdit, onDelete, onRe
     return [...composers.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [scores, query]);
 
+  const recentScores = useMemo(() => getRecentScores(scores, 3), [scores]);
   const rowProps = { onRead, onEdit, onDelete };
 
   return (
@@ -113,6 +115,22 @@ export default function Library({ scores, user, onUpload, onEdit, onDelete, onRe
       ) : (
         <main className="library-main">
           <div className="library-heading"><h1>Your library</h1><p>{query ? 'Scores matching your search.' : 'Composer, collection, piece — ready when you are.'}</p></div>
+          {!isSearching && recentScores.length > 0 && (
+            <section className="recent-strip" aria-label="Continue reading">
+              <h2 className="recent-heading">Continue reading</h2>
+              <div className="recent-list">
+                {recentScores.map(({ score, page }) => (
+                  <button key={score.id} type="button" className="recent-item" onClick={() => onRead(score)}>
+                    <span className="recent-title">{score.title}</span>
+                    <span className="recent-meta">
+                      {score.composer}
+                      {score.page_count > 1 ? ` · p. ${page} / ${score.page_count}` : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           {groups.length === 0 ? <div className="no-results"><h2>No scores match “{query}”</h2><button className="secondary-button" onClick={() => setQuery('')}>Clear search</button></div> : groups.map(([composer, group]) => {
             const count = group.standalone.length + [...group.collections.values()].reduce((total, items) => total + items.length, 0);
             const composerKey = `composer:${composer}`;

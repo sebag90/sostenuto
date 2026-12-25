@@ -15,6 +15,7 @@ import {
   resolveReaderTap,
   stepReaderPage,
 } from '../readerGestures.js';
+import { getSavedPosition, saveReadingPosition } from '../readingState.js';
 
 const AUTO_SAVE_MS = 800;
 const DOUBLE_TAP_MS = 300;
@@ -79,7 +80,7 @@ export default function Reader({ score, onBack, onUnauthorized }) {
   const [pdf, setPdf] = useState(null);
   const [pageSize, setPageSize] = useState(null);
   const [loadError, setLoadError] = useState('');
-  const [position, setPosition] = useState({ page: 1, half: 0 });
+  const [position, setPosition] = useState(() => getSavedPosition(score.id, score.page_count || 1));
   const [halfPagePref, setHalfPagePref] = useState(readHalfPagePref);
   const [isLandscape, setIsLandscape] = useState(false);
   const [pageCount, setPageCount] = useState(score.page_count || 1);
@@ -272,7 +273,7 @@ export default function Reader({ score, onBack, onUnauthorized }) {
     setSaveError('');
     setHistory({});
     setLoadError('');
-    setPosition({ page: 1, half: 0 });
+    setPosition(getSavedPosition(score.id, score.page_count || 1));
     setHudOpen(true);
     setEditing(false);
     setPenMenuOpen(false);
@@ -283,6 +284,9 @@ export default function Reader({ score, onBack, onUnauthorized }) {
       if (!active) return;
       setPdf(loaded);
       setPageCount(loaded.numPages);
+      setPosition((current) => (
+        current.page > loaded.numPages ? { page: loaded.numPages, half: 0 } : current
+      ));
     }).catch((error) => {
       if (!active) return;
       if (error?.status === 401) onUnauthorized?.();
@@ -337,6 +341,10 @@ export default function Reader({ score, onBack, onUnauthorized }) {
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [hasUnsavedWork]);
+
+  useEffect(() => {
+    saveReadingPosition(score.id, { page, half });
+  }, [score.id, page, half]);
 
   useLayoutEffect(() => {
     if (pageRef.current) {

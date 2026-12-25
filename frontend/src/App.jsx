@@ -91,7 +91,7 @@ export default function App() {
 
   if (user === undefined) return <div className="app-loading"><div className="brand"><span className="brand-dot" />Sostenuto</div><p>Opening your library…</p></div>;
   if (!user) return <>{errorBanner}<Login onLogin={setUser} /></>;
-  if (selectedScore) return <>{errorBanner}<Reader score={selectedScore} onBack={() => setSelectedScore(null)} onLogout={logout} onUnauthorized={handleUnauthorized} /></>;
+  if (selectedScore) return <>{errorBanner}<Reader key={selectedScore.id} score={selectedScore} onBack={() => setSelectedScore(null)} onLogout={logout} onUnauthorized={handleUnauthorized} /></>;
 
   return (
     <>

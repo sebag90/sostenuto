@@ -95,6 +95,14 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gold); outl
 .library-heading { margin-bottom: 36px; }
 .library-heading h1 { margin: 0 0 8px; font-size: 36px; letter-spacing: -1px; }
 .library-heading p { margin: 0; color: var(--muted); font-size: 16px; }
+.recent-strip { margin-bottom: 36px; }
+.recent-heading { margin: 0 0 12px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.recent-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.recent-item { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); text-align: left; transition: border-color 160ms ease, background 160ms ease; }
+.recent-item:hover { border-color: var(--vermilion); background: var(--paper); }
+.recent-item:hover .recent-title { color: var(--vermilion); }
+.recent-title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-group { margin-top: 42px; }
 .composer-heading, .collection-heading { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
 .composer-heading { justify-content: space-between; gap: 20px; padding-bottom: 14px; border-bottom: 2px solid var(--urtext); }
