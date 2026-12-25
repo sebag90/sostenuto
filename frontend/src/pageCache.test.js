@@ -50,3 +50,29 @@ test('page cache prefetches sequentially and invokes onEvict on eviction and cle
   cache.clear();
   assert.deepEqual(evicted.sort((a, b) => a - b), [2, 3, 4]);
 });
+
+test('page cache cancels stale prefetch on foreground jump and respects custom limit', async () => {
+  const aborted = [];
+  const cache = createPageCache(async (pageNumber, { signal } = {}) => {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, pageNumber === 2 ? 40 : 5);
+      signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        aborted.push(pageNumber);
+        reject(new DOMException('Aborted', 'AbortError'));
+      }, { once: true });
+    });
+    return { pageNumber };
+  }, { limit: 12 });
+
+  cache.prefetch([2, 3]);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const jumped = await cache.load(10);
+  assert.equal(jumped.pageNumber, 10);
+  assert.deepEqual(aborted, [2]);
+
+  for (let pageNumber = 1; pageNumber <= 12; pageNumber += 1) {
+    await cache.load(pageNumber);
+  }
+  assert.equal(cache.get(1)?.pageNumber, 1);
+});

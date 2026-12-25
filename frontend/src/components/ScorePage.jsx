@@ -1,20 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { createPageCache } from '../pageCache.js';
+import { createPageCache, PAGE_CACHE_LIMIT } from '../pageCache.js';
 import { getAnnotationCanvasSize, MAX_ANNOTATION_CANVAS_DIM, shouldRecordPoint } from '../annotationCanvas.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
 const BASE_PDF_SCALE = 1.5;
 const MAX_PDF_CANVAS_DIM = 4096;
+const FULL_PRELOAD_MAX_PAGES = 24;
 const MAX_STROKE_POINTS = 10000;
 
 export function loadPdf(scoreId) {
   return pdfjsLib.getDocument({
     url: `/api/scores/${scoreId}/file`,
     withCredentials: true,
-    disableAutoFetch: true,
   });
 }
 
@@ -23,22 +23,34 @@ function getBitmapMultiplier(baseWidth, baseHeight, desired, maxDim = MAX_ANNOTA
   return Math.max(0.5, Math.min(desired, maxMultiplier));
 }
 
-async function renderPdfPage(pdf, pageNumber) {
+async function renderPdfPage(pdf, pageNumber, scaleMultiplier = 1, signal) {
   const page = await pdf.getPage(pageNumber);
+  let renderTask;
+  const canvas = document.createElement('canvas');
+  const onAbort = () => renderTask?.cancel();
+  signal?.addEventListener('abort', onAbort, { once: true });
   try {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const baseViewport = page.getViewport({ scale: BASE_PDF_SCALE });
     const pixelRatio = getBitmapMultiplier(
       baseViewport.width,
       baseViewport.height,
-      Math.min(window.devicePixelRatio || 1, 2),
+      scaleMultiplier,
+      MAX_PDF_CANVAS_DIM,
     );
     const viewport = page.getViewport({ scale: BASE_PDF_SCALE * pixelRatio });
-    const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(viewport.width));
     canvas.height = Math.max(1, Math.round(viewport.height));
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    renderTask = page.render({ canvasContext: canvas.getContext('2d'), viewport });
+    if (signal?.aborted) renderTask.cancel();
+    await renderTask.promise;
     return { canvas, width: baseViewport.width, height: baseViewport.height, pixelRatio };
+  } catch (error) {
+    canvas.width = 0;
+    canvas.height = 0;
+    throw error;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     page.cleanup();
   }
 }
@@ -135,10 +147,12 @@ export default function ScorePage({
   const strokesRef = useRef(strokes);
   const renderedPageRef = useRef(0);
   const renderedRatioRef = useRef(1);
+  const displayScaleRef = useRef(displayScale);
   const onPageSizeRef = useRef(onPageSize);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [renderedPage, setRenderedPage] = useState(0);
   strokesRef.current = strokes;
+  displayScaleRef.current = displayScale;
   onPageSizeRef.current = onPageSize;
 
   function clearHighlighterBuffer() {
@@ -154,7 +168,16 @@ export default function ScorePage({
   }
 
   useEffect(() => {
-    const cache = createPageCache((number) => renderPdfPage(pdf, number), { onEvict: releaseCanvas });
+    const limit = pdf.numPages <= FULL_PRELOAD_MAX_PAGES ? pdf.numPages : PAGE_CACHE_LIMIT;
+    const cache = createPageCache(
+      (number, { signal } = {}) => renderPdfPage(
+        pdf,
+        number,
+        Math.max(1, displayScaleRef.current) * Math.min(window.devicePixelRatio || 1, 2),
+        signal,
+      ),
+      { onEvict: releaseCanvas, limit },
+    );
     cacheRef.current = cache;
     renderedPageRef.current = 0;
     setRenderedPage(0);
@@ -176,8 +199,10 @@ export default function ScorePage({
     function applyEntry(entry) {
       if (!pdfCanvas.current) return;
       const canvas = pdfCanvas.current;
-      canvas.width = entry.canvas.width;
-      canvas.height = entry.canvas.height;
+      if (canvas.width !== entry.canvas.width || canvas.height !== entry.canvas.height) {
+        canvas.width = entry.canvas.width;
+        canvas.height = entry.canvas.height;
+      }
       canvas.getContext('2d').drawImage(entry.canvas, 0, 0);
       renderedRatioRef.current = entry.pixelRatio;
       renderedPageRef.current = pageNumber;
@@ -188,9 +213,14 @@ export default function ScorePage({
           : { width: entry.width, height: entry.height }
       ));
       onPageSizeRef.current?.({ width: entry.width, height: entry.height });
-      const neighbors = [pageNumber + 1, pageNumber - 1, pageNumber + 2, pageNumber - 2]
-        .filter((number) => number >= 1 && number <= pdf.numPages);
-      cache.prefetch(neighbors);
+      const queue = pdf.numPages <= FULL_PRELOAD_MAX_PAGES
+        ? [
+            ...Array.from({ length: pdf.numPages - pageNumber }, (_, i) => pageNumber + 1 + i),
+            ...Array.from({ length: pageNumber - 1 }, (_, i) => pageNumber - 1 - i),
+          ]
+        : [pageNumber + 1, pageNumber - 1, pageNumber + 2, pageNumber - 2]
+            .filter((number) => number >= 1 && number <= pdf.numPages);
+      cache.prefetch(queue);
     }
 
     const cached = cache.get(pageNumber);
