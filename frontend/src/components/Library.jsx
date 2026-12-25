@@ -18,9 +18,20 @@ function ScoreRow({ score, onRead, onEdit, onDelete }) {
   );
 }
 
-function CollectionGroup({ name, scores, onRead, onEdit, onDelete }) {
+const OPEN_GROUPS_KEY = 'sostenuto.openGroups';
+
+function loadOpenGroups() {
+  try {
+    const raw = localStorage.getItem(OPEN_GROUPS_KEY);
+    return new Set(raw ? JSON.parse(raw) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function CollectionGroup({ name, scores, open, onToggle, onRead, onEdit, onDelete }) {
   return (
-    <details className="collection-group" open>
+    <details className="collection-group" open={open} onToggle={(e) => onToggle(e.currentTarget.open)}>
       <summary className="collection-heading">
         <Icon name="chevron" size={16} className="disclosure-icon" />
         <h3>{name}</h3>
@@ -32,6 +43,22 @@ function CollectionGroup({ name, scores, onRead, onEdit, onDelete }) {
 
 export default function Library({ scores, user, onUpload, onEdit, onDelete, onRead, onLogout }) {
   const [query, setQuery] = useState('');
+  const [openGroups, setOpenGroups] = useState(loadOpenGroups);
+  const isSearching = query.trim().length > 0;
+
+  const setGroupOpen = (key, isOpen) => {
+    if (isSearching) return;
+    setOpenGroups((prev) => {
+      if (prev.has(key) === isOpen) return prev;
+      const next = new Set(prev);
+      if (isOpen) next.add(key);
+      else next.delete(key);
+      try {
+        localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify([...next]));
+      } catch {}
+      return next;
+    });
+  };
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const filtered = scores.filter((score) => !needle || `${score.composer} ${score.collection || ''} ${score.title}`.toLowerCase().includes(needle));
@@ -88,14 +115,38 @@ export default function Library({ scores, user, onUpload, onEdit, onDelete, onRe
           <div className="library-heading"><h1>Your library</h1><p>{query ? 'Scores matching your search.' : 'Composer, collection, piece — ready when you are.'}</p></div>
           {groups.length === 0 ? <div className="no-results"><h2>No scores match “{query}”</h2><button className="secondary-button" onClick={() => setQuery('')}>Clear search</button></div> : groups.map(([composer, group]) => {
             const count = group.standalone.length + [...group.collections.values()].reduce((total, items) => total + items.length, 0);
-            return <details className="composer-group" key={`${composer}-${query}`} open>
+            const composerKey = `composer:${composer}`;
+            return <details
+              className="composer-group"
+              key={`${composer}-${query}`}
+              open={isSearching || openGroups.has(composerKey)}
+              onToggle={(e) => setGroupOpen(composerKey, e.currentTarget.open)}
+            >
               <summary className="composer-heading">
                 <Icon name="chevron" size={18} className="disclosure-icon" />
                 <h2>{composer}</h2>
                 <span>{count} {count === 1 ? 'score' : 'scores'}</span>
               </summary>
-              {[...group.collections.entries()].map(([collection, items]) => <CollectionGroup key={collection} name={collection} scores={items} {...rowProps} />)}
-              {group.standalone.length > 0 && <CollectionGroup name="Standalone scores" scores={group.standalone} {...rowProps} />}
+              {[...group.collections.entries()].map(([collection, items]) => {
+                const collectionKey = `collection:${composer}\0${collection}`;
+                return <CollectionGroup
+                  key={collection}
+                  name={collection}
+                  scores={items}
+                  open={isSearching || openGroups.has(collectionKey)}
+                  onToggle={(isOpen) => setGroupOpen(collectionKey, isOpen)}
+                  {...rowProps}
+                />;
+              })}
+              {group.standalone.length > 0 && (
+                <CollectionGroup
+                  name="Standalone scores"
+                  scores={group.standalone}
+                  open={isSearching || openGroups.has(`collection:${composer}\0`)}
+                  onToggle={(isOpen) => setGroupOpen(`collection:${composer}\0`, isOpen)}
+                  {...rowProps}
+                />
+              )}
             </details>;
           })}
         </main>
