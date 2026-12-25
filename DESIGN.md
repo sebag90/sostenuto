@@ -2,15 +2,15 @@
 name: Sostenuto
 description: A warm, quiet score library and piano reading workspace.
 colors:
-  spruce: "#173F35"
-  ivory: "#F7F3EA"
-  paper: "#FFFDF8"
-  maple: "#B07A4F"
-  brass: "#C49A5A"
-  ink: "#1E2421"
-  muted: "#5E6761"
-  line: "#D8D0C2"
-  danger: "#9B3D36"
+  urtext: "#233D58"
+  vellum: "#F5F1E8"
+  paper: "#FFFDF9"
+  vermilion: "#9E4735"
+  gold: "#D1A459"
+  ink: "#1A2028"
+  muted: "#55606E"
+  line: "#D5CFC4"
+  danger: "#9B352F"
 typography:
   display:
     fontFamily: "Source Sans 3, Avenir Next, Segoe UI, sans-serif"
@@ -40,12 +40,12 @@ spacing:
   lg: "32px"
 components:
   button-primary:
-    backgroundColor: "{colors.maple}"
+    backgroundColor: "{colors.vermilion}"
     textColor: "#FFFFFF"
     rounded: "{rounded.md}"
     padding: "13px 20px"
   button-primary-hover:
-    backgroundColor: "#966341"
+    backgroundColor: "#833829"
   input:
     backgroundColor: "{colors.paper}"
     textColor: "{colors.ink}"
@@ -58,31 +58,31 @@ components:
 ## Overview
 **Creative North Star: "The Piano Bench"**
 
-Sostenuto is a warm sheet of music paper rather than a dashboard. Deep spruce ink, ivory grounds, maple actions, and brass markers echo the materials of a piano bench while keeping the score and the next action clear.
+Sostenuto is a warm sheet of music paper rather than a dashboard. Urtext slate blue, vellum grounds, vermilion actions, and gold foil markers echo classic printed piano editions while keeping the score and the next action clear.
 
 The reading workspace removes application chrome until it is needed. The library uses open space and musical staves as structure; it does not use a sidebar, decorative cards, or a generic document-manager treatment.
 
 **Key Characteristics:**
-- Warm paper and ink with restrained brass accents.
+- Warm vellum paper and ink with restrained Urtext blue and gold accents.
 - Musical staves and a page marker provide the signature motif.
 - Quiet typography, generous space, and direct actions.
 
 ## Colors
-The palette is warm, low-glare, and legible on a desktop or at the piano.
+The palette is inspired by classic Henle Urtext editions — warm, low-glare, and legible on a desktop or at the piano.
 
 ### Primary
-- **Spruce** (#173F35): top bar, windowed reader field, and primary dark surfaces.
+- **Urtext Blue** (#233D58): top bar, windowed reader field, and primary dark surfaces.
 - **Stage Black** (#000000): fullscreen reading canvas so OLED tablets emit zero background glare around the score; fullscreen HUD overlays use neutral charcoal (`rgba(16, 16, 16, .92)`).
-- **Maple** (#B07A4F): primary actions and the library position marker.
-- **Brass** (#C49A5A): upload accent, focus rings, and selected reader tools.
+- **Vermilion** (#9E4735): primary actions and the library position marker.
+- **Gold Foil** (#D1A459): upload accent, focus rings, and selected reader tools.
 
 ### Neutral
-- **Ivory** (#F7F3EA): page ground.
-- **Paper** (#FFFDF8): score sheets and input fields.
-- **Ink** (#1E2421): primary text and drawn strokes.
-- **Muted** (#5E6761): secondary copy.
-- **Line** (#D8D0C2): separators and quiet borders.
-- **Danger** (#9B3D36): destructive actions and errors.
+- **Vellum** (#F5F1E8): page ground.
+- **Paper** (#FFFDF9): score sheets and input fields.
+- **Ink** (#1A2028): primary text and drawn strokes.
+- **Muted** (#55606E): secondary copy.
+- **Line** (#D5CFC4): separators and quiet borders.
+- **Danger** (#9B352F): destructive actions and errors.
 
 ## Typography
 **Display / Body / Label Fonts:** Source Sans 3, self-hosted from `assets/fonts/`, with Avenir Next and Segoe UI as fallbacks. The humanist sans keeps musical metadata readable without a decorative music font.
@@ -103,20 +103,20 @@ The populated library uses a 1200px maximum content width. Layouts reflow at 900
 Depth comes from paper-like tonal layers and soft shadows, not hard offset shadows.
 
 **Shadow Vocabulary:**
-- `0 18px 45px rgba(23, 63, 53, .07)`: upload sheet.
-- `0 18px 45px rgba(23, 63, 53, .08)`: login panel.
-- `0 24px 70px rgba(23, 63, 53, .24)`: modal dialog.
+- `0 18px 45px rgba(35, 61, 88, .08)`: upload sheet.
+- `0 18px 45px rgba(35, 61, 88, .09)`: login panel.
+- `0 24px 70px rgba(26, 38, 52, .24)`: modal dialog.
 - `0 18px 50px rgba(0, 0, 0, .28)`: rendered PDF page.
 
 ## Shapes
 Buttons and inputs use 7px corners; dialogs use 12px corners. The upload sheet has a full border and a quiet inset paper frame. Circles are reserved for the staff marker and the upload plus symbol; icons use one consistent authored SVG stroke.
 
 ## Components
-**Buttons:** Maple primary actions with white text, 13px × 20px padding, and 7px corners. Hover darkens to `#966341`; disabled controls reduce opacity. Secondary actions use a full line border and transparent ground. Focus-visible uses a 3px brass outline.
+**Buttons:** Vermilion primary actions with white text, 13px × 20px padding, and 7px corners. Hover darkens to `#833829`; disabled controls reduce opacity. Secondary actions use a full line border and transparent ground. Focus-visible uses a 3px gold outline.
 
-**Inputs:** Paper fields with a full line border, 7px corners, and 12px × 14px padding. Focus moves the border to maple and the focus ring to brass. File selection uses a dashed maple dropzone.
+**Inputs:** Paper fields with a full line border, 7px corners, and 12px × 14px padding. Focus moves the border to vermilion and the focus ring to gold. File selection uses a dashed vermilion dropzone.
 
-**Navigation:** The spruce top bar holds the wordmark, search, upload action, account, and sign-out control. The reader HUD is a single-row overlay with library back, annotate, and fullscreen/exit actions, revealed via a subtle top-center ghost handle or top-zone tap.
+**Navigation:** The Urtext blue top bar holds the wordmark, search, upload action, account, and sign-out control. The reader HUD is a single-row overlay with library back, annotate, and fullscreen/exit actions, revealed via a subtle top-center ghost handle or top-zone tap.
 
 **Upload sheet:** A paper card with an inset frame, authored plus icon, direct PDF action, and faint staff lines. It is the first-run focal point rather than a grid of generic cards.
 
