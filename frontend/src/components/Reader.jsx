@@ -21,9 +21,10 @@ const AUTO_SAVE_MS = 800;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 32;
 const HALF_PAGE_KEY = 'sostenuto.halfPage';
+const WARM_PAPER_KEY = 'sostenuto.warmPaper';
 
-function readHalfPagePref() {
-  try { return window.localStorage.getItem(HALF_PAGE_KEY) === '1'; } catch { return false; }
+function readBoolPref(key) {
+  try { return window.localStorage.getItem(key) === '1'; } catch { return false; }
 }
 
 function formatClipPath(slice) {
@@ -81,7 +82,8 @@ export default function Reader({ score, onBack, onUnauthorized }) {
   const [pageSize, setPageSize] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [position, setPosition] = useState(() => getSavedPosition(score.id, score.page_count || 1));
-  const [halfPagePref, setHalfPagePref] = useState(readHalfPagePref);
+  const [halfPagePref, setHalfPagePref] = useState(() => readBoolPref(HALF_PAGE_KEY));
+  const [warmPaper, setWarmPaper] = useState(() => readBoolPref(WARM_PAPER_KEY));
   const [isLandscape, setIsLandscape] = useState(false);
   const [pageCount, setPageCount] = useState(score.page_count || 1);
   const [markerTop, setMarkerTop] = useState(4);
@@ -472,6 +474,14 @@ export default function Reader({ score, onBack, onUnauthorized }) {
     setPosition((current) => (current.half === 0 ? current : { ...current, half: 0 }));
   }, []);
 
+  const toggleWarmPaper = useCallback(() => {
+    setWarmPaper((current) => {
+      const next = !current;
+      try { window.localStorage.setItem(WARM_PAPER_KEY, next ? '1' : '0'); } catch {}
+      return next;
+    });
+  }, []);
+
   const finishAnnotating = useCallback(() => {
     setEditing(false);
     setPenMenuOpen(false);
@@ -735,7 +745,7 @@ export default function Reader({ score, onBack, onUnauthorized }) {
   const activePenColor = PEN_COLORS.find((item) => item.value === penColor)?.label || 'Pen';
 
   return (
-    <div className={`reader-page${fullscreen ? ' is-fullscreen' : ''}`} ref={readerRef}>
+    <div className={`reader-page${fullscreen ? ' is-fullscreen' : ''}${warmPaper ? ' is-warm-paper' : ''}`} ref={readerRef}>
       {!hudOpen && !editing && !loadError && (
         <button
           type="button"
@@ -786,6 +796,16 @@ export default function Reader({ score, onBack, onUnauthorized }) {
                 <span>Half page</span>
               </button>
             )}
+            <button
+              type="button"
+              className={`banner-button banner-compact${warmPaper ? ' is-active' : ''}`}
+              onClick={toggleWarmPaper}
+              aria-pressed={warmPaper}
+              aria-label={warmPaper ? 'Turn off warm paper tint' : 'Turn on warm paper tint'}
+            >
+              <Icon name="warmPaper" size={18} />
+              <span>Warm</span>
+            </button>
             <button
               type="button"
               className="banner-button banner-compact"

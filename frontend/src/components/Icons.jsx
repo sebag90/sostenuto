@@ -12,6 +12,7 @@ const paths = {
   fullscreen: <><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" /></>,
   exitFullscreen: <><path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5" /></>,
   splitPage: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M2 12h20" /></>,
+  warmPaper: <path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" />,
   back: <><path d="m10 5-7 7 7 7M3 12h18" /></>,
   check: <path d="m5 13 4 4L19 7" />,
   edit: <><path d="m4 20 4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z" /><path d="m13.5 7.5 3 3" /></>,
