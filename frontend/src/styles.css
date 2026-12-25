@@ -239,6 +239,8 @@ details[open] > summary .disclosure-icon { transform: rotate(90deg); }
   transition: background 160ms ease-out, border-color 160ms ease-out;
 }
 .banner-button:hover:not(:disabled) { background: var(--hud-hover); }
+.banner-button.is-active { border-color: var(--brass); background: rgba(196, 154, 90, .2); }
+.banner-button.is-active:hover:not(:disabled) { background: rgba(196, 154, 90, .3); }
 .reader-page.is-fullscreen .banner-fullscreen,
 .reader-page:fullscreen .banner-fullscreen { border-color: rgba(255, 255, 255, .28); }
 .reader-banner-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 0 6px; }

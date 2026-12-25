@@ -3,6 +3,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { createPageCache, PAGE_CACHE_LIMIT } from '../pageCache.js';
 import { getAnnotationCanvasSize, MAX_ANNOTATION_CANVAS_DIM, shouldRecordPoint } from '../annotationCanvas.js';
+import { DEFAULT_PAGE_SPLIT, findWhitespaceSplit } from '../readerGestures.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -21,6 +22,41 @@ export function loadPdf(scoreId) {
 function getBitmapMultiplier(baseWidth, baseHeight, desired, maxDim = MAX_ANNOTATION_CANVAS_DIM) {
   const maxMultiplier = maxDim / Math.max(baseWidth, baseHeight);
   return Math.max(0.5, Math.min(desired, maxMultiplier));
+}
+
+function detectPageSplit(canvas) {
+  const { width, height } = canvas;
+  if (width < 10 || height < 10 || height <= width) return DEFAULT_PAGE_SPLIT;
+  const xStart = Math.floor(width * 0.05);
+  const xWidth = Math.max(1, Math.floor(width * 0.9));
+  const yStart = Math.floor(height * 0.35);
+  const yEnd = Math.ceil(height * 0.65);
+  const bandHeight = Math.max(1, yEnd - yStart);
+  const stepY = Math.max(1, Math.floor(height / 1200));
+
+  try {
+    const { data } = canvas.getContext('2d').getImageData(xStart, yStart, xWidth, bandHeight);
+    const counts = [];
+    for (let y = 0; y < bandHeight; y += stepY) {
+      let dark = 0;
+      const rowOffset = y * xWidth * 4;
+      for (let x = 0; x < xWidth; x += 1) {
+        const i = rowOffset + x * 4;
+        const a = data[i + 3];
+        if (a === 0) continue;
+        const luma = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+        const effective = a === 255 ? luma : 255 - (((255 - luma) * a) >> 8);
+        if (effective < 200) dark += 1;
+      }
+      counts.push(dark);
+    }
+    return findWhitespaceSplit(counts, xWidth, {
+      bandStart: yStart / height,
+      bandEnd: yEnd / height,
+    });
+  } catch {
+    return DEFAULT_PAGE_SPLIT;
+  }
 }
 
 async function renderPdfPage(pdf, pageNumber, scaleMultiplier = 1, signal) {
@@ -44,7 +80,13 @@ async function renderPdfPage(pdf, pageNumber, scaleMultiplier = 1, signal) {
     renderTask = page.render({ canvasContext: canvas.getContext('2d'), viewport });
     if (signal?.aborted) renderTask.cancel();
     await renderTask.promise;
-    return { canvas, width: baseViewport.width, height: baseViewport.height, pixelRatio };
+    return {
+      canvas,
+      width: baseViewport.width,
+      height: baseViewport.height,
+      pixelRatio,
+      split: detectPageSplit(canvas),
+    };
   } catch (error) {
     canvas.width = 0;
     canvas.height = 0;
@@ -213,7 +255,7 @@ export default function ScorePage({
           ? current
           : { width: entry.width, height: entry.height }
       ));
-      onPageSizeRef.current?.({ width: entry.width, height: entry.height });
+      onPageSizeRef.current?.({ width: entry.width, height: entry.height, split: entry.split });
       const queue = pdf.numPages <= FULL_PRELOAD_MAX_PAGES
         ? [
             ...Array.from({ length: pdf.numPages - pageNumber }, (_, i) => pageNumber + 1 + i),

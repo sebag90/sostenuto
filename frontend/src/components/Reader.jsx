@@ -5,16 +5,30 @@ import TrebleClef from './TrebleClef.jsx';
 import ScorePage, { loadPdf } from './ScorePage.jsx';
 import {
   clampPan,
+  DEFAULT_PAGE_SPLIT,
   getCenteredPan,
   getFitScale,
+  getHalfPageSlice,
+  getMaxHalfFraction,
   getPinchTransform,
   MIN_SCALE,
   resolveReaderTap,
+  stepReaderPage,
 } from '../readerGestures.js';
 
 const AUTO_SAVE_MS = 800;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 32;
+const HALF_PAGE_KEY = 'sostenuto.halfPage';
+
+function readHalfPagePref() {
+  try { return window.localStorage.getItem(HALF_PAGE_KEY) === '1'; } catch { return false; }
+}
+
+function formatClipPath(slice) {
+  if (!slice) return '';
+  return `inset(${slice.top * 100}% 0 ${(1 - slice.bottom) * 100}% 0)`;
+}
 
 const PEN_COLORS = [
   { value: '#1E2421', label: 'Ink black' },
@@ -44,11 +58,16 @@ export default function Reader({ score, onBack, onUnauthorized }) {
   const pointers = useRef(new Map());
   const gesture = useRef({});
   const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
-  const transformRef = useRef({ pan: { x: 0, y: 0 }, scale: 1 });
+  const transformRef = useRef({ pan: { x: 0, y: 0 }, scale: 1, clipPath: '' });
   const pageSizeRef = useRef(null);
+  const pageSplitRef = useRef(DEFAULT_PAGE_SPLIT);
   const viewportMetricsRef = useRef(null);
   const minScaleRef = useRef(MIN_SCALE);
   const isFittedRef = useRef(true);
+  const halfRef = useRef(0);
+  const halfPagePrefRef = useRef(false);
+  const activeHalfPageRef = useRef(false);
+  const activeSliceRef = useRef(null);
   const wasNativeFullscreenRef = useRef(false);
   const dirtyPagesRef = useRef(new Set());
   const annotationsRef = useRef({});
@@ -60,7 +79,9 @@ export default function Reader({ score, onBack, onUnauthorized }) {
   const [pdf, setPdf] = useState(null);
   const [pageSize, setPageSize] = useState(null);
   const [loadError, setLoadError] = useState('');
-  const [page, setPage] = useState(1);
+  const [position, setPosition] = useState({ page: 1, half: 0 });
+  const [halfPagePref, setHalfPagePref] = useState(readHalfPagePref);
+  const [isLandscape, setIsLandscape] = useState(false);
   const [pageCount, setPageCount] = useState(score.page_count || 1);
   const [markerTop, setMarkerTop] = useState(4);
   const [hudOpen, setHudOpen] = useState(true);
@@ -78,8 +99,13 @@ export default function Reader({ score, onBack, onUnauthorized }) {
   const [isZoomed, setIsZoomed] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
 
+  const { page, half } = position;
   const strokes = annotations[page] || [];
+  const isPortraitPage = Boolean(pageSize && pageSize.height > pageSize.width);
+  const isHalfPageActive = halfPagePref && isLandscape && isPortraitPage;
   annotationsRef.current = annotations;
+  halfRef.current = half;
+  halfPagePrefRef.current = halfPagePref;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -115,9 +141,12 @@ export default function Reader({ score, onBack, onUnauthorized }) {
   }, []);
 
   // ponytail: mutate transform on the DOM node during 240Hz gestures; commit React scale only when settled.
-  const applyTransform = useCallback((pan, scale, commit = false) => {
-    transformRef.current = { pan, scale };
-    if (pageRef.current) pageRef.current.style.transform = formatTransform(pan, scale);
+  const applyTransform = useCallback((pan, scale, commit = false, clipPath = transformRef.current.clipPath) => {
+    transformRef.current = { pan, scale, clipPath };
+    if (pageRef.current) {
+      pageRef.current.style.transform = formatTransform(pan, scale);
+      pageRef.current.style.clipPath = clipPath;
+    }
     if (commit) {
       setDisplayScale(scale);
       setIsZoomed(!isFittedRef.current);
@@ -139,15 +168,30 @@ export default function Reader({ score, onBack, onUnauthorized }) {
     const viewportHeight = viewport.clientHeight - paddingTop - paddingBottom;
     if (viewportWidth <= 0 || viewportHeight <= 0) return;
 
+    const nextLandscape = viewportWidth > viewportHeight;
+    setIsLandscape(nextLandscape);
+
     const prevMetrics = viewportMetricsRef.current;
     viewportMetricsRef.current = { viewportWidth, viewportHeight, paddingLeft, paddingTop };
     if (!size?.width || !size?.height) return;
+
+    const activeHalfPage = halfPagePrefRef.current && nextLandscape && size.height > size.width;
+    if (activeHalfPage !== activeHalfPageRef.current) {
+      activeHalfPageRef.current = activeHalfPage;
+      isFittedRef.current = true;
+    }
+
+    const split = pageSplitRef.current || DEFAULT_PAGE_SPLIT;
+    const slice = activeHalfPage ? getHalfPageSlice(split, halfRef.current) : null;
+    activeSliceRef.current = slice;
+    const clipPath = formatClipPath(slice);
 
     const fitScale = getFitScale({
       pageWidth: size.width,
       pageHeight: size.height,
       viewportWidth,
       viewportHeight,
+      sliceFraction: activeHalfPage ? getMaxHalfFraction(split) : 1,
     });
     minScaleRef.current = fitScale;
 
@@ -160,8 +204,9 @@ export default function Reader({ score, onBack, onUnauthorized }) {
         paddingLeft,
         paddingTop,
         scale: fitScale,
+        slice,
       });
-      applyTransform(centered, fitScale, true);
+      applyTransform(centered, fitScale, true, clipPath);
       return;
     }
 
@@ -191,18 +236,24 @@ export default function Reader({ score, onBack, onUnauthorized }) {
       paddingLeft,
       paddingTop,
       scale: nextScale,
+      slice,
     });
-    applyTransform(clamped, nextScale, true);
+    applyTransform(clamped, nextScale, true, clipPath);
   }, [applyTransform]);
 
   const handlePageSize = useCallback((nextSize) => {
     const prev = pageSizeRef.current;
-    const changed = !prev || prev.width !== nextSize.width || prev.height !== nextSize.height;
-    pageSizeRef.current = nextSize;
-    if (changed) {
-      setPageSize(nextSize);
-      syncViewportFit();
-    }
+    const prevSplit = pageSplitRef.current;
+    const nextSplit = nextSize.split || DEFAULT_PAGE_SPLIT;
+    const sizeChanged = !prev || prev.width !== nextSize.width || prev.height !== nextSize.height;
+    const splitChanged = (
+      prevSplit.topEnd !== nextSplit.topEnd
+      || prevSplit.bottomStart !== nextSplit.bottomStart
+    );
+    pageSizeRef.current = { width: nextSize.width, height: nextSize.height };
+    pageSplitRef.current = nextSplit;
+    if (sizeChanged) setPageSize({ width: nextSize.width, height: nextSize.height });
+    if (sizeChanged || splitChanged) syncViewportFit();
   }, [syncViewportFit]);
 
   useEffect(() => {
@@ -212,13 +263,16 @@ export default function Reader({ score, onBack, onUnauthorized }) {
     setPdf(null);
     setPageSize(null);
     pageSizeRef.current = null;
+    pageSplitRef.current = DEFAULT_PAGE_SPLIT;
+    activeHalfPageRef.current = false;
+    activeSliceRef.current = null;
     isFittedRef.current = true;
     dirtyPagesRef.current = new Set();
     setSaveState('idle');
     setSaveError('');
     setHistory({});
     setLoadError('');
-    setPage(1);
+    setPosition({ page: 1, half: 0 });
     setHudOpen(true);
     setEditing(false);
     setPenMenuOpen(false);
@@ -286,15 +340,16 @@ export default function Reader({ score, onBack, onUnauthorized }) {
 
   useLayoutEffect(() => {
     if (pageRef.current) {
-      const { pan, scale } = transformRef.current;
+      const { pan, scale, clipPath } = transformRef.current;
       pageRef.current.style.transform = formatTransform(pan, scale);
+      pageRef.current.style.clipPath = clipPath;
     }
   }, [pdf]);
 
   useLayoutEffect(() => {
     syncViewportFit({ reset: true });
     setMarkerTop(4 + Math.floor(Math.random() * 9) * 4);
-  }, [page, syncViewportFit]);
+  }, [page, half, halfPagePref, syncViewportFit]);
 
   useLayoutEffect(() => {
     syncViewportFit();
@@ -375,10 +430,29 @@ export default function Reader({ score, onBack, onUnauthorized }) {
   }, [flushSave]);
 
   const turn = useCallback((direction, keepHud = false) => {
-    setPage((current) => Math.max(1, Math.min(pageCount, current + direction)));
+    setPosition((current) => stepReaderPage({
+      page: current.page,
+      half: current.half,
+      pageCount,
+      direction,
+      halfPage: activeHalfPageRef.current,
+      preferHalf: halfPagePrefRef.current && Boolean(
+        viewportMetricsRef.current
+        && viewportMetricsRef.current.viewportWidth > viewportMetricsRef.current.viewportHeight,
+      ),
+    }));
     setPenMenuOpen(false);
     if (!keepHud) setHudOpen(false);
   }, [pageCount]);
+
+  const toggleHalfPage = useCallback(() => {
+    setHalfPagePref((current) => {
+      const next = !current;
+      try { window.localStorage.setItem(HALF_PAGE_KEY, next ? '1' : '0'); } catch {}
+      return next;
+    });
+    setPosition((current) => (current.half === 0 ? current : { ...current, half: 0 }));
+  }, []);
 
   const finishAnnotating = useCallback(() => {
     setEditing(false);
@@ -483,6 +557,7 @@ export default function Reader({ score, onBack, onUnauthorized }) {
       pageHeight: size.height,
       ...metrics,
       scale,
+      slice: activeSliceRef.current,
     });
   }
 
@@ -633,7 +708,12 @@ export default function Reader({ score, onBack, onUnauthorized }) {
     }
   }
 
-  const markerLeft = pageCount <= 1 ? 0 : ((page - 1) / (pageCount - 1)) * 100;
+  const totalSteps = isHalfPageActive ? pageCount * 2 : pageCount;
+  const currentStep = isHalfPageActive ? (page - 1) * 2 + half : page - 1;
+  const markerLeft = totalSteps <= 1 ? 0 : (currentStep / (totalSteps - 1)) * 100;
+  const pageLabel = isHalfPageActive ? `${page}${half === 0 ? 'a' : 'b'}` : String(page);
+  const canTurnPrev = page > 1 || (isHalfPageActive && half > 0);
+  const canTurnNext = page < pageCount || (isHalfPageActive && half === 0);
   const activePenColor = PEN_COLORS.find((item) => item.value === penColor)?.label || 'Pen';
 
   return (
@@ -661,7 +741,7 @@ export default function Reader({ score, onBack, onUnauthorized }) {
               <span>
                 {score.composer}
                 {score.collection ? ` · ${score.collection}` : ''}
-                {` · ${page} / ${pageCount}`}
+                {` · ${pageLabel} / ${pageCount}`}
               </span>
             </div>
             {isZoomed && (
@@ -674,6 +754,18 @@ export default function Reader({ score, onBack, onUnauthorized }) {
                 }}
               >
                 Reset zoom
+              </button>
+            )}
+            {isLandscape && (!pageSize || isPortraitPage) && (
+              <button
+                type="button"
+                className={`banner-button banner-compact${halfPagePref ? ' is-active' : ''}`}
+                onClick={toggleHalfPage}
+                aria-pressed={halfPagePref}
+                aria-label={halfPagePref ? 'Switch to full page view' : 'Switch to half page view'}
+              >
+                <Icon name="splitPage" size={18} />
+                <span>Half page</span>
               </button>
             )}
             <button
@@ -782,18 +874,18 @@ export default function Reader({ score, onBack, onUnauthorized }) {
               type="button"
               className="pill-button pill-nav"
               onClick={() => turn(-1, true)}
-              disabled={page <= 1}
+              disabled={!canTurnPrev}
               aria-label="Previous page"
               title="Previous page"
             >
               <Icon name="chevronLeft" size={18} />
             </button>
-            <span className="pill-page" aria-live="polite">{page} / {pageCount}</span>
+            <span className="pill-page" aria-live="polite">{pageLabel} / {pageCount}</span>
             <button
               type="button"
               className="pill-button pill-nav"
               onClick={() => turn(1, true)}
-              disabled={page >= pageCount}
+              disabled={!canTurnNext}
               aria-label="Next page"
               title="Next page"
             >
@@ -886,7 +978,7 @@ export default function Reader({ score, onBack, onUnauthorized }) {
 
       {!fullscreen && (
         <div className="reader-ribbon">
-          <span>Page {page} of {pageCount}</span>
+          <span>Page {pageLabel} of {pageCount}</span>
           <div className="reader-staff">
             <TrebleClef width={34} height={34} className="reader-clef" fill="currentColor" />
             <div className="staff-lines reader-staff-lines">
