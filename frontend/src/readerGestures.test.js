@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clampPan, getCenteredPan, getFitScale, getPinchTransform } from './readerGestures.js';
+import { clampPan, getCenteredPan, getFitScale, getPinchTransform, resolveReaderTap } from './readerGestures.js';
 
 test('fit scale uses the limiting page dimension and pinch respects it', () => {
   assert.equal(getFitScale({
@@ -92,4 +92,17 @@ test('clampPan centers pages smaller than viewport and bounds zoomed pages', () 
     }),
     { x: 24, y: -1176 },
   );
+});
+
+test('resolveReaderTap routes top HUD zone, page turns, and zoomed double-tap', () => {
+  const rect = { left: 0, top: 0, width: 800, height: 1200 };
+
+  assert.equal(resolveReaderTap({ x: 400, y: 60, rect, hudOpen: false, editing: false, isFitted: true }), 'open-hud');
+  assert.equal(resolveReaderTap({ x: 400, y: 60, rect, hudOpen: false, editing: false, isFitted: false }), 'open-hud');
+  assert.equal(resolveReaderTap({ x: 700, y: 600, rect, hudOpen: true, editing: false, isFitted: true }), 'close-hud');
+  assert.equal(resolveReaderTap({ x: 200, y: 600, rect, hudOpen: false, editing: false, isFitted: true }), 'prev-page');
+  assert.equal(resolveReaderTap({ x: 600, y: 600, rect, hudOpen: false, editing: false, isFitted: true }), 'next-page');
+  assert.equal(resolveReaderTap({ x: 600, y: 600, rect, hudOpen: false, editing: false, isFitted: false }), 'none');
+  assert.equal(resolveReaderTap({ x: 600, y: 600, rect, hudOpen: false, editing: false, isFitted: false, isDoubleTap: true }), 'reset-zoom');
+  assert.equal(resolveReaderTap({ x: 600, y: 600, rect, hudOpen: false, editing: true, isFitted: true }), 'none');
 });

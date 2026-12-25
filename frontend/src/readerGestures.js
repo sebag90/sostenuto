@@ -1,6 +1,18 @@
 export const MIN_SCALE = 0.5;
 export const MAX_SCALE = 4;
 
+export function getHudZoneHeight(viewportHeight) {
+  return Math.max(64, viewportHeight * 0.12);
+}
+
+export function resolveReaderTap({ x, y, rect, hudOpen, editing, isFitted, isDoubleTap = false }) {
+  if (editing) return 'none';
+  if (hudOpen) return 'close-hud';
+  if (y < rect.top + getHudZoneHeight(rect.height)) return 'open-hud';
+  if (!isFitted) return isDoubleTap ? 'reset-zoom' : 'none';
+  return x < rect.left + rect.width / 2 ? 'prev-page' : 'next-page';
+}
+
 export function getFitScale({ pageWidth, pageHeight, viewportWidth, viewportHeight }) {
   return Math.min(viewportWidth / pageWidth, viewportHeight / pageHeight);
 }

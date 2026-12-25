@@ -71,7 +71,8 @@ The reading workspace removes application chrome until it is needed. The library
 The palette is warm, low-glare, and legible on a desktop or at the piano.
 
 ### Primary
-- **Spruce** (#173F35): top bar, reader field, and primary dark surfaces.
+- **Spruce** (#173F35): top bar, windowed reader field, and primary dark surfaces.
+- **Stage Black** (#000000): fullscreen reading canvas so OLED tablets emit zero background glare around the score; fullscreen HUD overlays use neutral charcoal (`rgba(16, 16, 16, .92)`).
 - **Maple** (#B07A4F): primary actions and the library position marker.
 - **Brass** (#C49A5A): upload accent, focus rings, and selected reader tools.
 
@@ -115,11 +116,11 @@ Buttons and inputs use 7px corners; dialogs use 12px corners. The upload sheet h
 
 **Inputs:** Paper fields with a full line border, 7px corners, and 12px × 14px padding. Focus moves the border to maple and the focus ring to brass. File selection uses a dashed maple dropzone.
 
-**Navigation:** The spruce top bar holds the wordmark, search, upload action, account, and sign-out control. The reader banner is a transparent top-zone overlay with back, edit, fullscreen, and sign-out actions.
+**Navigation:** The spruce top bar holds the wordmark, search, upload action, account, and sign-out control. The reader HUD is a single-row overlay with library back, annotate, and fullscreen/exit actions, revealed via a subtle top-center ghost handle or top-zone tap.
 
 **Upload sheet:** A paper card with an inset frame, authored plus icon, direct PDF action, and faint staff lines. It is the first-run focal point rather than a grid of generic cards.
 
-**Reader tools:** Pen, highlighter, and eraser buttons share the reader banner language. Selected tools use brass; save and undo remain adjacent to the tools.
+**Reader tools:** Annotate mode replaces the top HUD with a compact floating bottom/top pill containing pen (with on-demand color swatch & nib popover), highlighter, eraser, page controls, undo, dock flip, and Done. Annotations auto-save in the background; touching the score with a stylus auto-enters Annotate mode.
 
 ## Do's and Don'ts
 ### Do:

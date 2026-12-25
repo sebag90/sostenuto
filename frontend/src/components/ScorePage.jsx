@@ -133,6 +133,7 @@ export default function ScorePage({
   editing,
   tool,
   onStrokesChange,
+  onPenStart,
   onPageSize,
   displayScale = 1,
   penColor = '#1E2421',
@@ -320,8 +321,12 @@ export default function ScorePage({
     return () => window.removeEventListener('resize', drawAnnotations);
   }, [strokes, size, displayScale, renderedPage, pageNumber]);
 
+  const prevEditingRef = useRef(editing);
+
   useEffect(() => {
-    if (!editing && draftRef.current) {
+    const wasEditing = prevEditingRef.current;
+    prevEditingRef.current = editing;
+    if (wasEditing && !editing && draftRef.current) {
       draftRef.current = null;
       clearHighlighterBuffer();
       const canvas = annotationCanvas.current;
@@ -332,7 +337,8 @@ export default function ScorePage({
   useEffect(() => () => clearHighlighterBuffer(), []);
 
   function startStroke(event) {
-    if (!editing || event.pointerType !== 'pen' || renderedPageRef.current !== pageNumber) return;
+    if (event.pointerType !== 'pen' || renderedPageRef.current !== pageNumber) return;
+    if (!editing && !onPenStart) return;
     const barrelEraser = event.button === 2 || event.button === 5 || (event.buttons & 34) !== 0;
     const activeTool = barrelEraser ? 'eraser' : tool;
 
@@ -341,7 +347,8 @@ export default function ScorePage({
 
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch {}
+    onPenStart?.();
 
     const stroke = {
       tool: activeTool,
@@ -430,7 +437,7 @@ export default function ScorePage({
         onPointerUp={finishStroke}
         onPointerCancel={cancelStroke}
         onContextMenu={(event) => {
-          if (editing) event.preventDefault();
+          if (editing || draftRef.current) event.preventDefault();
         }}
         aria-label={editing ? `Annotation canvas for page ${pageNumber}. Use a stylus to draw.` : `Annotations for page ${pageNumber}`}
       />

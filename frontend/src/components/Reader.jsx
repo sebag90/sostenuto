@@ -3,12 +3,30 @@ import { api } from '../api.js';
 import Icon from './Icons.jsx';
 import TrebleClef from './TrebleClef.jsx';
 import ScorePage, { loadPdf } from './ScorePage.jsx';
-import { clampPan, getCenteredPan, getFitScale, getPinchTransform, MIN_SCALE } from '../readerGestures.js';
+import {
+  clampPan,
+  getCenteredPan,
+  getFitScale,
+  getPinchTransform,
+  MIN_SCALE,
+  resolveReaderTap,
+} from '../readerGestures.js';
 
-const tools = [
-  { id: 'pen', label: 'Pen', icon: 'pen' },
-  { id: 'highlighter', label: 'Highlighter', icon: 'highlighter' },
-  { id: 'eraser', label: 'Eraser', icon: 'eraser' },
+const AUTO_SAVE_MS = 800;
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_PX = 32;
+
+const PEN_COLORS = [
+  { value: '#1E2421', label: 'Ink black' },
+  { value: '#B5382E', label: 'Crimson red' },
+  { value: '#2A5C8A', label: 'Slate blue' },
+  { value: '#5E6761', label: 'Pencil graphite' },
+];
+
+const PEN_SIZES = [
+  { value: 2, label: 'Fine pen', dot: 5 },
+  { value: 3, label: 'Medium pen', dot: 9 },
+  { value: 6, label: 'Bold pen', dot: 13 },
 ];
 
 function getFullscreenElement() {
@@ -19,45 +37,91 @@ function formatTransform(pan, scale) {
   return `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`;
 }
 
-export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
+export default function Reader({ score, onBack, onUnauthorized }) {
   const readerRef = useRef(null);
   const viewportRef = useRef(null);
   const pageRef = useRef(null);
   const pointers = useRef(new Map());
   const gesture = useRef({});
+  const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
   const transformRef = useRef({ pan: { x: 0, y: 0 }, scale: 1 });
   const pageSizeRef = useRef(null);
   const viewportMetricsRef = useRef(null);
   const minScaleRef = useRef(MIN_SCALE);
   const isFittedRef = useRef(true);
+  const wasNativeFullscreenRef = useRef(false);
   const dirtyPagesRef = useRef(new Set());
   const annotationsRef = useRef({});
+  const saveTimerRef = useRef(0);
+  const savedFadeTimerRef = useRef(0);
+  const savePromiseRef = useRef(null);
+  const mountedRef = useRef(true);
+
   const [pdf, setPdf] = useState(null);
   const [pageSize, setPageSize] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [page, setPage] = useState(1);
   const [pageCount, setPageCount] = useState(score.page_count || 1);
   const [markerTop, setMarkerTop] = useState(4);
+  const [hudOpen, setHudOpen] = useState(true);
   const [editing, setEditing] = useState(false);
-  const [banner, setBanner] = useState(false);
+  const [dockPosition, setDockPosition] = useState('bottom');
+  const [penMenuOpen, setPenMenuOpen] = useState(false);
   const [tool, setTool] = useState('pen');
-  const [penColor, setPenColor] = useState('#1E2421');
-  const [penThickness, setPenThickness] = useState(3);
+  const [penColor, setPenColor] = useState(PEN_COLORS[0].value);
+  const [penThickness, setPenThickness] = useState(PEN_SIZES[1].value);
   const [annotations, setAnnotations] = useState({});
   const [history, setHistory] = useState({});
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [savedMessage, setSavedMessage] = useState('');
+  const [saveState, setSaveState] = useState('idle');
+  const [saveError, setSaveError] = useState('');
   const [displayScale, setDisplayScale] = useState(1);
+  const [isZoomed, setIsZoomed] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+
   const strokes = annotations[page] || [];
   annotationsRef.current = annotations;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      window.clearTimeout(saveTimerRef.current);
+      window.clearTimeout(savedFadeTimerRef.current);
+    };
+  }, []);
+
+  // ponytail: native Screen Wake Lock keeps tablet awake during piano reading; silent no-op if unsupported.
+  useEffect(() => {
+    if (!navigator.wakeLock?.request) return undefined;
+    let active = true;
+    let sentinel = null;
+
+    async function requestLock() {
+      if (!active || document.visibilityState !== 'visible') return;
+      try {
+        sentinel = await navigator.wakeLock.request('screen');
+      } catch {
+        // Ignore battery-saver or permission rejections.
+      }
+    }
+
+    requestLock();
+    document.addEventListener('visibilitychange', requestLock);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', requestLock);
+      sentinel?.release?.().catch(() => {});
+    };
+  }, []);
 
   // ponytail: mutate transform on the DOM node during 240Hz gestures; commit React scale only when settled.
   const applyTransform = useCallback((pan, scale, commit = false) => {
     transformRef.current = { pan, scale };
     if (pageRef.current) pageRef.current.style.transform = formatTransform(pan, scale);
-    if (commit) setDisplayScale(scale);
+    if (commit) {
+      setDisplayScale(scale);
+      setIsZoomed(!isFittedRef.current);
+    }
   }, []);
 
   const syncViewportFit = useCallback(({ reset = false } = {}) => {
@@ -143,15 +207,22 @@ export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
 
   useEffect(() => {
     let active = true;
+    window.clearTimeout(saveTimerRef.current);
+    window.clearTimeout(savedFadeTimerRef.current);
     setPdf(null);
     setPageSize(null);
     pageSizeRef.current = null;
     isFittedRef.current = true;
     dirtyPagesRef.current = new Set();
-    setDirty(false);
+    setSaveState('idle');
+    setSaveError('');
     setHistory({});
     setLoadError('');
     setPage(1);
+    setHudOpen(true);
+    setEditing(false);
+    setPenMenuOpen(false);
+    setIsZoomed(false);
 
     const task = loadPdf(score.id);
     task.promise.then((loaded) => {
@@ -184,7 +255,14 @@ export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
 
   useEffect(() => {
     function onFullscreenChange() {
-      setFullscreen(Boolean(getFullscreenElement()));
+      const active = Boolean(getFullscreenElement());
+      if (active) {
+        wasNativeFullscreenRef.current = true;
+        setFullscreen(true);
+      } else if (wasNativeFullscreenRef.current) {
+        wasNativeFullscreenRef.current = false;
+        setFullscreen(false);
+      }
     }
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
@@ -194,21 +272,17 @@ export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!savedMessage) return undefined;
-    const timer = window.setTimeout(() => setSavedMessage(''), 3500);
-    return () => window.clearTimeout(timer);
-  }, [savedMessage]);
+  const hasUnsavedWork = dirtyPagesRef.current.size > 0 || saveState === 'saving' || saveState === 'error';
 
   useEffect(() => {
-    if (!dirty) return undefined;
+    if (!hasUnsavedWork) return undefined;
     function onBeforeUnload(event) {
       event.preventDefault();
       event.returnValue = '';
     }
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty]);
+  }, [hasUnsavedWork]);
 
   useLayoutEffect(() => {
     if (pageRef.current) {
@@ -240,28 +314,140 @@ export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
     };
   }, [pdf, loadError, syncViewportFit]);
 
-  const turn = useCallback((direction, keepBanner = false) => {
+  // ponytail: single serialized flush loop prevents out-of-order PUTs on the same page.
+  const flushSave = useCallback(async () => {
+    window.clearTimeout(saveTimerRef.current);
+    if (savePromiseRef.current) return savePromiseRef.current;
+    if (!dirtyPagesRef.current.size) return true;
+
+    const scoreId = score.id;
+    const run = (async () => {
+      if (mountedRef.current) {
+        window.clearTimeout(savedFadeTimerRef.current);
+        setSaveState('saving');
+        setSaveError('');
+      }
+      try {
+        while (dirtyPagesRef.current.size > 0) {
+          const pagesToSave = [...dirtyPagesRef.current];
+          const snapshot = Object.fromEntries(
+            pagesToSave.map((p) => [p, annotationsRef.current[p] || []]),
+          );
+          await Promise.all(pagesToSave.map(async (pageNumber) => {
+            await api.saveAnnotations(scoreId, pageNumber, snapshot[pageNumber]);
+            if ((annotationsRef.current[pageNumber] || []) === snapshot[pageNumber]) {
+              dirtyPagesRef.current.delete(pageNumber);
+            }
+          }));
+        }
+        if (mountedRef.current) {
+          setSaveState('saved');
+          savedFadeTimerRef.current = window.setTimeout(() => {
+            if (mountedRef.current) setSaveState('idle');
+          }, 1800);
+        }
+        return true;
+      } catch (error) {
+        if (mountedRef.current) {
+          if (error?.status === 401) {
+            onUnauthorized?.();
+          } else {
+            setSaveState('error');
+            setSaveError(error?.message || 'Could not save annotations.');
+          }
+        }
+        return false;
+      } finally {
+        savePromiseRef.current = null;
+      }
+    })();
+
+    savePromiseRef.current = run;
+    return run;
+  }, [score.id, onUnauthorized]);
+
+  const scheduleSave = useCallback(() => {
+    window.clearTimeout(saveTimerRef.current);
+    window.clearTimeout(savedFadeTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      flushSave();
+    }, AUTO_SAVE_MS);
+  }, [flushSave]);
+
+  const turn = useCallback((direction, keepHud = false) => {
     setPage((current) => Math.max(1, Math.min(pageCount, current + direction)));
-    if (!keepBanner) setBanner(false);
+    setPenMenuOpen(false);
+    if (!keepHud) setHudOpen(false);
   }, [pageCount]);
+
+  const finishAnnotating = useCallback(() => {
+    setEditing(false);
+    setPenMenuOpen(false);
+    if (dirtyPagesRef.current.size > 0) flushSave();
+  }, [flushSave]);
+
+  const enterFullscreen = useCallback(async () => {
+    setHudOpen(false);
+    setPenMenuOpen(false);
+    const el = readerRef.current;
+    const request = el?.requestFullscreen || el?.webkitRequestFullscreen;
+    if (request) {
+      try {
+        await request.call(el);
+        wasNativeFullscreenRef.current = true;
+        setFullscreen(true);
+        return;
+      } catch {
+        // Fall through to CSS full-picture black mode when Fullscreen API is unavailable.
+      }
+    }
+    setFullscreen(true);
+  }, []);
+
+  const exitFullscreen = useCallback(async () => {
+    setHudOpen(false);
+    setPenMenuOpen(false);
+    if (getFullscreenElement()) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      try {
+        await exit?.call(document);
+      } catch {
+        // Ignore browser exit errors and clear local state below.
+      }
+    }
+    wasNativeFullscreenRef.current = false;
+    setFullscreen(false);
+  }, []);
 
   useEffect(() => {
     function onKeyDown(event) {
       if (event.target?.matches?.('input, textarea, select')) return;
       if (event.key === 'ArrowLeft' || event.key === 'PageUp') turn(-1, editing);
       else if (event.key === 'ArrowRight' || event.key === 'PageDown') turn(1, editing);
-      else if (event.key === 'Escape' && banner) setBanner(false);
+      else if (event.key === 'Escape') {
+        if (penMenuOpen) setPenMenuOpen(false);
+        else if (editing) finishAnnotating();
+        else if (hudOpen) setHudOpen(false);
+        else if (fullscreen && !getFullscreenElement()) setFullscreen(false);
+      }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [turn, editing, banner]);
+  }, [turn, editing, hudOpen, penMenuOpen, fullscreen, finishAnnotating]);
+
+  const handlePenStart = useCallback(() => {
+    setHudOpen(false);
+    setPenMenuOpen(false);
+    setEditing(true);
+  }, []);
 
   function changeStrokes(next) {
     dirtyPagesRef.current.add(page);
     setAnnotations((current) => ({ ...current, [page]: next }));
     setHistory((current) => ({ ...current, [page]: [...(current[page] || []), strokes].slice(-50) }));
-    setDirty(true);
-    setSavedMessage('');
+    if (saveState === 'error' || saveState === 'saved') setSaveState('idle');
+    setSaveError('');
+    scheduleSave();
   }
 
   function undo() {
@@ -271,54 +457,20 @@ export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
     dirtyPagesRef.current.add(page);
     setAnnotations((current) => ({ ...current, [page]: previous }));
     setHistory((current) => ({ ...current, [page]: past.slice(0, -1) }));
-    setDirty(true);
-    setSavedMessage('');
+    if (saveState === 'error' || saveState === 'saved') setSaveState('idle');
+    setSaveError('');
+    scheduleSave();
   }
 
-  async function saveAll() {
-    const pagesToSave = [...dirtyPagesRef.current];
-    if (!pagesToSave.length) {
-      setDirty(false);
-      return;
-    }
-    const snapshot = Object.fromEntries(pagesToSave.map((p) => [p, annotationsRef.current[p] || []]));
-    setSaving(true);
-    setSavedMessage('');
-    try {
-      await Promise.all(pagesToSave.map(async (pageNumber) => {
-        await api.saveAnnotations(score.id, pageNumber, snapshot[pageNumber]);
-        if ((annotationsRef.current[pageNumber] || []) === snapshot[pageNumber]) {
-          dirtyPagesRef.current.delete(pageNumber);
-        }
-      }));
-      setDirty(dirtyPagesRef.current.size > 0);
-      setSavedMessage('Annotations saved.');
-    } catch (error) {
-      if (error?.status === 401) onUnauthorized?.();
-      else setSavedMessage(error.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function leave() {
-    if (dirty && !window.confirm('Discard unsaved annotations?')) return;
-    onBack();
-  }
-
-  function toggleFullscreen() {
-    try {
-      if (getFullscreenElement()) {
-        const exit = document.exitFullscreen || document.webkitExitFullscreen;
-        Promise.resolve(exit?.call(document)).catch(() => {});
-      } else {
-        const el = readerRef.current;
-        const request = el?.requestFullscreen || el?.webkitRequestFullscreen;
-        Promise.resolve(request?.call(el)).catch(() => {});
+  async function leave() {
+    if (dirtyPagesRef.current.size > 0 || savePromiseRef.current) {
+      const ok = await flushSave();
+      if (!ok && !window.confirm('Some annotations could not be saved. Leave and discard unsaved changes?')) {
+        return;
       }
-    } catch {
-      // Ignore unsupported fullscreen errors.
     }
+    if (fullscreen || getFullscreenElement()) await exitFullscreen();
+    onBack();
   }
 
   function clampToViewport(pan, scale) {
@@ -365,8 +517,8 @@ export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
 
   function pointerDown(event) {
     if (loadError || !pdf || !pageSizeRef.current) return;
-    if (event.target?.closest?.('button, a, input, label')) return;
-    if (editing && event.pointerType === 'pen') return;
+    if (event.target?.closest?.('button, a, input, label, .reader-banner, .annotate-dock, .reader-save-error')) return;
+    if (event.pointerType === 'pen') return;
     if (event.button !== 0) return;
 
     viewportRef.current?.setPointerCapture?.(event.pointerId);
@@ -419,65 +571,295 @@ export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
     const wasMulti = pointers.current.size >= 2;
     pointers.current.delete(event.pointerId);
     rebaseGesture(true);
-    if (wasMulti || !pointers.current.size) setDisplayScale(transformRef.current.scale);
-
-    if (tap) {
-      if (banner) {
-        setBanner(false);
-        return;
-      }
-      const rect = viewportRef.current.getBoundingClientRect();
-      if (event.clientY < rect.top + rect.height / 6) {
-        setBanner(true);
-      } else if (!editing) {
-        turn(event.clientX < rect.left + rect.width / 2 ? -1 : 1);
-      }
+    if (wasMulti || !pointers.current.size) {
+      setDisplayScale(transformRef.current.scale);
+      setIsZoomed(!isFittedRef.current);
     }
+
+    if (!tap) return;
+
+    if (editing) {
+      if (penMenuOpen) setPenMenuOpen(false);
+      return;
+    }
+
+    const now = performance.now();
+    const prev = lastTapRef.current;
+    const isDoubleTap = (
+      now - prev.time < DOUBLE_TAP_MS
+      && Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < DOUBLE_TAP_PX
+    );
+
+    const rect = viewportRef.current.getBoundingClientRect();
+    const action = resolveReaderTap({
+      x: event.clientX,
+      y: event.clientY,
+      rect,
+      hudOpen,
+      editing,
+      isFitted: isFittedRef.current,
+      isDoubleTap,
+    });
+
+    if (action === 'reset-zoom') {
+      lastTapRef.current = { time: 0, x: 0, y: 0 };
+      syncViewportFit({ reset: true });
+      return;
+    }
+
+    lastTapRef.current = { time: now, x: event.clientX, y: event.clientY };
+
+    if (action === 'close-hud') setHudOpen(false);
+    else if (action === 'open-hud') setHudOpen(true);
+    else if (action === 'prev-page') turn(-1);
+    else if (action === 'next-page') turn(1);
   }
 
   function pointerCancel(event) {
     if (!pointers.current.has(event.pointerId)) return;
     pointers.current.delete(event.pointerId);
     rebaseGesture(true);
-    if (pointers.current.size < 2) setDisplayScale(transformRef.current.scale);
+    if (pointers.current.size < 2) {
+      setDisplayScale(transformRef.current.scale);
+      setIsZoomed(!isFittedRef.current);
+    }
+  }
+
+  function selectPenTool() {
+    if (tool === 'pen') setPenMenuOpen((open) => !open);
+    else {
+      setTool('pen');
+      setPenMenuOpen(false);
+    }
   }
 
   const markerLeft = pageCount <= 1 ? 0 : ((page - 1) / (pageCount - 1)) * 100;
+  const activePenColor = PEN_COLORS.find((item) => item.value === penColor)?.label || 'Pen';
 
   return (
     <div className={`reader-page${fullscreen ? ' is-fullscreen' : ''}`} ref={readerRef}>
-      {!banner && !loadError && (
-        <button className="reader-menu-trigger" onClick={() => setBanner(true)} aria-label="Open score menu">
-          Open menu
+      {!hudOpen && !editing && !loadError && (
+        <button
+          type="button"
+          className="reader-hud-handle"
+          onClick={() => setHudOpen(true)}
+          aria-label="Show score controls"
+        >
+          <span className="reader-hud-handle-bar" aria-hidden="true" />
         </button>
       )}
-      {banner && <div className="reader-banner">
-        <div className="reader-banner-main">
-          <button className="banner-button" onClick={leave}><Icon name="back" size={18} />Library</button>
-          <div className="reader-banner-title"><b>{score.title}</b><span>{score.composer}{score.collection ? ` · ${score.collection}` : ''}</span></div>
-          <button className="banner-button" onClick={() => setEditing((current) => !current)}><Icon name={editing ? 'book' : 'edit'} size={18} />{editing ? 'Read' : 'Edit'}</button>
-          <button className="banner-button" onClick={toggleFullscreen}><Icon name="fullscreen" size={18} />{fullscreen ? 'Exit fullscreen' : 'Fullscreen'}</button>
-          <button className="icon-button banner-logout" onClick={() => { if (!dirty || window.confirm('Discard unsaved annotations?')) onLogout(); }} aria-label="Sign out" title="Sign out"><Icon name="logout" size={18} /></button>
-          <button className="icon-button banner-close" onClick={() => setBanner(false)} aria-label="Close menu" title="Close menu"><Icon name="close" size={18} /></button>
-        </div>
-        {editing && <div className="edit-toolbar">
-          <div className="tool-group">{tools.map((item) => <button key={item.id} className={tool === item.id ? 'selected' : ''} onClick={() => setTool(item.id)}><Icon name={item.icon} size={18} />{item.label}</button>)}</div>
-          {tool === 'pen' && <div className="pen-controls">
-            <label className="pen-control"><span>Color</span><input type="color" value={penColor} onChange={(event) => setPenColor(event.target.value)} aria-label="Pen color" /></label>
-            <label className="pen-control"><span>Thickness {penThickness}</span><input type="range" min="1" max="10" step="1" value={penThickness} onChange={(event) => setPenThickness(Number(event.target.value))} aria-label="Pen thickness" /></label>
-          </div>}
-          <div className="edit-actions">
-            <button onClick={() => turn(-1, true)} disabled={page <= 1} aria-label="Previous page">Prev</button>
-            <span className="edit-page-indicator">{page} / {pageCount}</span>
-            <button onClick={() => turn(1, true)} disabled={page >= pageCount} aria-label="Next page">Next</button>
-            <button onClick={undo} disabled={!history[page]?.length}><Icon name="undo" size={18} />Undo</button>
-            <button className="save-button" onClick={saveAll} disabled={saving || !dirty}><Icon name="save" size={18} />{saving ? 'Saving…' : 'Save'}</button>
+
+      {hudOpen && !editing && (
+        <header className="reader-banner" role="toolbar" aria-label="Score controls">
+          <div className="reader-banner-main">
+            <button type="button" className="banner-button banner-compact" onClick={leave} aria-label="Back to library">
+              <Icon name="back" size={18} />
+              <span>Library</span>
+            </button>
+            <div className="reader-banner-title">
+              <b>{score.title}</b>
+              <span>
+                {score.composer}
+                {score.collection ? ` · ${score.collection}` : ''}
+                {` · ${page} / ${pageCount}`}
+              </span>
+            </div>
+            {isZoomed && (
+              <button
+                type="button"
+                className="banner-button"
+                onClick={() => {
+                  syncViewportFit({ reset: true });
+                  setHudOpen(false);
+                }}
+              >
+                Reset zoom
+              </button>
+            )}
+            <button
+              type="button"
+              className="banner-button banner-compact"
+              onClick={() => {
+                setHudOpen(false);
+                setEditing(true);
+              }}
+              aria-label="Annotate score"
+            >
+              <Icon name="pen" size={18} />
+              <span>Annotate</span>
+            </button>
+            <button
+              type="button"
+              className="banner-button banner-fullscreen"
+              onClick={fullscreen ? exitFullscreen : enterFullscreen}
+              aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+            >
+              <Icon name={fullscreen ? 'exitFullscreen' : 'fullscreen'} size={18} />
+              <span>{fullscreen ? 'Exit' : 'Full screen'}</span>
+            </button>
           </div>
-        </div>}
-      </div>}
-      <div className="reader-viewport" ref={viewportRef} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerCancel}>
+        </header>
+      )}
+
+      {editing && !loadError && (
+        <div className={`annotate-dock is-${dockPosition}`}>
+          {tool === 'pen' && penMenuOpen && (
+            <div className="pen-popover" role="group" aria-label="Pen options">
+              <div className="pen-swatches">
+                {PEN_COLORS.map((swatch) => (
+                  <button
+                    key={swatch.value}
+                    type="button"
+                    className={`swatch-button${penColor === swatch.value ? ' selected' : ''}`}
+                    onClick={() => setPenColor(swatch.value)}
+                    aria-label={swatch.label}
+                    aria-pressed={penColor === swatch.value}
+                    title={swatch.label}
+                  >
+                    <span className="swatch-fill" style={{ background: swatch.value }} />
+                  </button>
+                ))}
+              </div>
+              <span className="pill-divider" aria-hidden="true" />
+              <div className="pen-sizes">
+                {PEN_SIZES.map((preset) => (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    className={`size-button${penThickness === preset.value ? ' selected' : ''}`}
+                    onClick={() => setPenThickness(preset.value)}
+                    aria-label={preset.label}
+                    aria-pressed={penThickness === preset.value}
+                    title={preset.label}
+                  >
+                    <span
+                      className="size-dot"
+                      style={{ width: preset.dot, height: preset.dot }}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="annotate-pill" role="toolbar" aria-label="Annotation tools">
+            <button
+              type="button"
+              className={`pill-button${tool === 'pen' ? ' selected' : ''}`}
+              onClick={selectPenTool}
+              aria-label={`Pen (${activePenColor}). Tap again for color and size`}
+              aria-pressed={tool === 'pen'}
+              aria-expanded={tool === 'pen' && penMenuOpen}
+              title="Pen (tap again for color & size)"
+            >
+              <Icon name="pen" size={18} />
+              <span className="pen-swatch-dot" style={{ background: penColor }} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`pill-button${tool === 'highlighter' ? ' selected' : ''}`}
+              onClick={() => { setTool('highlighter'); setPenMenuOpen(false); }}
+              aria-label="Highlighter"
+              aria-pressed={tool === 'highlighter'}
+              title="Highlighter"
+            >
+              <Icon name="highlighter" size={18} />
+            </button>
+            <button
+              type="button"
+              className={`pill-button${tool === 'eraser' ? ' selected' : ''}`}
+              onClick={() => { setTool('eraser'); setPenMenuOpen(false); }}
+              aria-label="Eraser"
+              aria-pressed={tool === 'eraser'}
+              title="Eraser"
+            >
+              <Icon name="eraser" size={18} />
+            </button>
+
+            <span className="pill-divider" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="pill-button pill-nav"
+              onClick={() => turn(-1, true)}
+              disabled={page <= 1}
+              aria-label="Previous page"
+              title="Previous page"
+            >
+              <Icon name="chevronLeft" size={18} />
+            </button>
+            <span className="pill-page" aria-live="polite">{page} / {pageCount}</span>
+            <button
+              type="button"
+              className="pill-button pill-nav"
+              onClick={() => turn(1, true)}
+              disabled={page >= pageCount}
+              aria-label="Next page"
+              title="Next page"
+            >
+              <Icon name="chevron" size={18} />
+            </button>
+
+            <span className="pill-divider" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="pill-button"
+              onClick={undo}
+              disabled={!history[page]?.length}
+              aria-label="Undo"
+              title="Undo"
+            >
+              <Icon name="undo" size={18} />
+            </button>
+            <button
+              type="button"
+              className="pill-button"
+              onClick={() => {
+                setPenMenuOpen(false);
+                setDockPosition((pos) => (pos === 'bottom' ? 'top' : 'bottom'));
+              }}
+              aria-label={dockPosition === 'bottom' ? 'Move toolbar to top' : 'Move toolbar to bottom'}
+              title={dockPosition === 'bottom' ? 'Move toolbar to top' : 'Move toolbar to bottom'}
+            >
+              <Icon name={dockPosition === 'bottom' ? 'chevronUp' : 'chevronDown'} size={18} />
+            </button>
+
+            {(saveState === 'saving' || saveState === 'saved') && (
+              <span className="pill-status" role="status">
+                {saveState === 'saving' ? 'Saving…' : 'Saved'}
+              </span>
+            )}
+
+            <button type="button" className="pill-done" onClick={finishAnnotating}>
+              <Icon name="check" size={18} />
+              <span>Done</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {saveState === 'error' && (
+        <div className="reader-save-error" role="alert">
+          <span>{saveError || 'Could not save annotations.'}</span>
+          <button type="button" onClick={() => flushSave()}>Retry</button>
+        </div>
+      )}
+
+      <div
+        className="reader-viewport"
+        ref={viewportRef}
+        onPointerDown={pointerDown}
+        onPointerMove={pointerMove}
+        onPointerUp={pointerUp}
+        onPointerCancel={pointerCancel}
+      >
         {loadError ? (
-          <div className="reader-error"><h2>Unable to open this score</h2><p>{loadError}</p><button className="secondary-button" onClick={onBack}>Back to library</button></div>
+          <div className="reader-error">
+            <h2>Unable to open this score</h2>
+            <p>{loadError}</p>
+            <button type="button" className="secondary-button" onClick={onBack}>Back to library</button>
+          </div>
         ) : (
           <>
             {pdf && (
@@ -492,6 +874,7 @@ export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
                   penColor={penColor}
                   penThickness={penThickness}
                   onStrokesChange={changeStrokes}
+                  onPenStart={handlePenStart}
                   onPageSize={handlePageSize}
                 />
               </div>
@@ -500,8 +883,20 @@ export default function Reader({ score, onBack, onLogout, onUnauthorized }) {
           </>
         )}
       </div>
-      {!fullscreen && <div className="reader-ribbon"><span>Page {page} of {pageCount}</span><div className="reader-staff"><TrebleClef width={34} height={34} className="reader-clef" fill="currentColor" /><div className="staff-lines reader-staff-lines">{Array.from({ length: 5 }, (_, index) => <i key={index} />)}<span className="staff-marker" style={{ left: `${markerLeft}%`, top: `${markerTop}px` }} /></div></div><span>{editing ? 'Edit mode · stylus only' : 'Tap left or right to turn'}</span></div>}
-      {savedMessage && <div className="reader-saved" role="status">{savedMessage}</div>}
+
+      {!fullscreen && (
+        <div className="reader-ribbon">
+          <span>Page {page} of {pageCount}</span>
+          <div className="reader-staff">
+            <TrebleClef width={34} height={34} className="reader-clef" fill="currentColor" />
+            <div className="staff-lines reader-staff-lines">
+              {Array.from({ length: 5 }, (_, index) => <i key={index} />)}
+              <span className="staff-marker" style={{ left: `${markerLeft}%`, top: `${markerTop}px` }} />
+            </div>
+          </div>
+          <span>{editing ? 'Annotating · stylus writes, fingers pan' : 'Tap top for controls · Left / right to turn'}</span>
+        </div>
+      )}
     </div>
   );
 }
