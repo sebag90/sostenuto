@@ -453,6 +453,16 @@ export default function Reader({ score, onBack, onUnauthorized }) {
     if (!keepHud) setHudOpen(false);
   }, [pageCount]);
 
+  const jumpToPage = useCallback((target) => {
+    const nextPage = Math.max(1, Math.min(pageCount, Math.round(target)));
+    setPosition((current) => (
+      current.page === nextPage && current.half === 0
+        ? current
+        : { page: nextPage, half: 0 }
+    ));
+    setPenMenuOpen(false);
+  }, [pageCount]);
+
   const toggleHalfPage = useCallback(() => {
     setHalfPagePref((current) => {
       const next = !current;
@@ -798,6 +808,20 @@ export default function Reader({ score, onBack, onUnauthorized }) {
               <span>{fullscreen ? 'Exit' : 'Full screen'}</span>
             </button>
           </div>
+          {pageCount > 1 && (
+            <div className="reader-scrubber">
+              <span>1</span>
+              <input
+                type="range"
+                min={1}
+                max={pageCount}
+                value={page}
+                onChange={(event) => jumpToPage(Number(event.target.value))}
+                aria-label="Jump to page"
+              />
+              <span>{pageCount}</span>
+            </div>
+          )}
         </header>
       )}
 
@@ -992,6 +1016,17 @@ export default function Reader({ score, onBack, onUnauthorized }) {
             <div className="staff-lines reader-staff-lines">
               {Array.from({ length: 5 }, (_, index) => <i key={index} />)}
               <span className="staff-marker" style={{ left: `${markerLeft}%`, top: `${markerTop}px` }} />
+              {pageCount > 1 && (
+                <input
+                  type="range"
+                  className="reader-staff-range"
+                  min={1}
+                  max={pageCount}
+                  value={page}
+                  onChange={(event) => jumpToPage(Number(event.target.value))}
+                  aria-label="Jump to page"
+                />
+              )}
             </div>
           </div>
           <span>{editing ? 'Annotating · stylus writes, fingers pan' : 'Tap top for controls · Left / right to turn'}</span>
